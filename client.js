@@ -56,8 +56,6 @@ window.__ModuleLoader__.load({
         'settings.imageCount': '已添加 {n}/{max} 张',
         'settings.uploadProgress': '正在上传 {n} 张…',
         'settings.deleting': '删除中…',
-        'plugin.summary': '全窗口背景皮肤，可调透明度与轮播。',
-        'plugin.open': '在「设置 → 窗口皮肤」中管理图片和轮播。',
         'error.empty': '文件是空的',
         'error.too-large': '图片不能超过 12 MB',
         'error.bad-type': '只支持 PNG、JPEG、GIF、WebP 图片',
@@ -114,8 +112,6 @@ window.__ModuleLoader__.load({
         'settings.imageCount': '{n}/{max} pictures',
         'settings.uploadProgress': 'Uploading {n} pictures…',
         'settings.deleting': 'Deleting…',
-        'plugin.summary': 'A whole-window background skin with opacity and rotation settings.',
-        'plugin.open': 'Manage pictures and rotation in Settings → Window skin.',
         'error.empty': 'The file is empty',
         'error.too-large': 'Pictures can be at most 12 MB',
         'error.bad-type': 'Only PNG, JPEG, GIF and WebP pictures are supported',
@@ -165,7 +161,7 @@ window.__ModuleLoader__.load({
     .dws-images-card[data-drop]{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}
     .dws-images-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
     .dws-images-title{font-weight:550}
-    .dws-status{margin-left:auto;font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
+    .dws-status{margin-left:auto;min-width:0;max-width:70%;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
     .dws-status[data-error]{color:var(--dsw-alias-state-error-primary)}
     .dws-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px;margin:12px 0 0;padding:0;list-style:none}
     .dws-grid[data-drop]{outline:2px dashed var(--dsw-alias-brand-primary);outline-offset:6px;border-radius:12px}
@@ -184,6 +180,7 @@ window.__ModuleLoader__.load({
     .dws-confirm button{min-height:30px;padding:4px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}
     .dws-confirm button:first-child{background:var(--dsw-alias-state-error-primary);border-color:transparent;color:#fff}
     .dws-link{min-height:28px;padding:2px 8px;border:none;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline}
+    .dws-retry{aspect-ratio:auto;min-height:34px;margin-top:12px;padding:6px 14px;border-style:solid}
     .dws-add-item{display:flex;min-width:0}
     .dws-add-item .dws-add{width:100%}
     .dws-add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;aspect-ratio:4/3;border:1px dashed var(--dsw-alias-border-l2);border-radius:12px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
@@ -227,6 +224,7 @@ window.__ModuleLoader__.load({
       let saveTimer
       let savedTimer
       let saveInFlight = false
+      let activeSave = null
       let saveFailed = false
       let disposed = false
       const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('window-skin') : null
@@ -260,12 +258,12 @@ window.__ModuleLoader__.load({
           activeId: index >= 0 ? activeId : (ids[Math.min(snapshot.activeIndex, Math.max(0, ids.length - 1))] ?? null),
         })
       }
-      async function request(path, { method = 'GET', body, headers, timeoutMs = 10_000 } = {}) {
+       async function request(path, { method = 'GET', body, headers, timeoutMs = 10_000, keepalive = false } = {}) {
         let response
         try {
           response = await fetch(`${API}/${path}`, {
-            method, body, headers, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs),
-          })
+             method, body, headers, cache: 'no-store', keepalive, signal: AbortSignal.timeout(timeoutMs),
+           })
         } catch (error) {
           const failure = new Error(error instanceof Error ? error.message : String(error))
           failure.code = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'offline'
@@ -292,6 +290,10 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const postDoc = doc => {
+        try { channel?.postMessage({ type: 'doc', doc }) } catch { /* channel already closed */ }
+      }
+
       async function flushSettings() {
         clearTimeout(saveTimer)
         if (saveInFlight) return
@@ -299,20 +301,27 @@ window.__ModuleLoader__.load({
         if (patch === null) return
         saveInFlight = true
         publish({ saving: snapshot.saving + 1, saveError: null })
+        const run = (async () => {
+          try {
+            const data = await request('settings', { ...postJson({ settings: patch }), keepalive: true })
+            if (pendingSettings === patch) pendingSettings = null
+            saveFailed = false
+            setDoc(data?.doc ?? null)
+            postDoc(data?.doc ?? null)
+            if (!disposed) publish({ saving: Math.max(0, snapshot.saving - 1), savedAt: Date.now() })
+            clearTimeout(savedTimer)
+            savedTimer = setTimeout(() => { if (!disposed) publish({ savedAt: 0 }) }, 2000)
+          } catch (error) {
+            saveFailed = true
+            if (!disposed) publish({ saving: Math.max(0, snapshot.saving - 1), saveError: error })
+          }
+        })()
+        activeSave = run
         try {
-          const data = await request('settings', postJson({ settings: patch }))
-          if (pendingSettings === patch) pendingSettings = null
-          saveFailed = false
-          setDoc(data?.doc ?? null)
-          channel?.postMessage({ type: 'doc', doc: data?.doc ?? null })
-          if (!disposed) publish({ saving: Math.max(0, snapshot.saving - 1), savedAt: Date.now() })
-          clearTimeout(savedTimer)
-          savedTimer = setTimeout(() => { if (!disposed) publish({ savedAt: 0 }) }, 2000)
-        } catch (error) {
-          saveFailed = true
-          if (!disposed) publish({ saving: Math.max(0, snapshot.saving - 1), saveError: error })
+          await run
         } finally {
           saveInFlight = false
+          if (activeSave === run) activeSave = null
           // A failed save waits for an explicit retry or the next user edit;
           // retrying here would spin forever while the Host is unavailable.
           if (pendingSettings !== null && !saveFailed) void flushSettings()
@@ -330,9 +339,14 @@ window.__ModuleLoader__.load({
           disposed = true
           clearTimeout(saveTimer)
           clearTimeout(savedTimer)
-          if (pendingSettings !== null) void flushSettings()
-          channel?.close()
+          const finalSave = (async () => {
+            // Wait for an in-flight response before deciding whether a newer
+            // patch still needs to be sent.
+            if (activeSave !== null) await activeSave
+            if (pendingSettings !== null) await flushSettings()
+          })().catch(() => {})
           listeners.clear()
+          void finalSave.finally(() => { channel?.close() })
         },
         reload: load,
         retrySave: () => {
@@ -378,7 +392,7 @@ window.__ModuleLoader__.load({
               })
               if (data?.image?.duplicate === true) duplicates.push(file.name)
               setDoc(data?.doc ?? null)
-              channel?.postMessage({ type: 'doc', doc: data?.doc ?? null })
+              postDoc(data?.doc ?? null)
             } catch (error) {
               errors.push({ error, name: file.name })
               if (error?.code === 'too-many' || error?.code === 'offline' || error?.code === 'timeout') break
@@ -389,7 +403,7 @@ window.__ModuleLoader__.load({
         async removeImage(id) {
           const data = await request('remove-image', postJson({ id }))
           setDoc(data?.doc ?? null)
-          channel?.postMessage({ type: 'doc', doc: data?.doc ?? null })
+           postDoc(data?.doc ?? null)
         },
       }
     }
@@ -495,6 +509,7 @@ window.__ModuleLoader__.load({
       const t = T ?? (key => key)
       const snapshot = useSkin()
       const [uploadErrors, setUploadErrors] = React.useState([])
+      const [removeError, setRemoveError] = React.useState(null)
       const [notice, setNotice] = React.useState('')
       const [uploading, setUploading] = React.useState(0)
       const [dropping, setDropping] = React.useState(false)
@@ -504,6 +519,18 @@ window.__ModuleLoader__.load({
       const confirmTrigger = React.useRef(null)
 
       React.useEffect(() => { void client.reload() }, [])
+      const removeImage = async id => {
+        const name = images.find(image => image.id === id)?.name ?? ''
+        try {
+          await client.removeImage(id)
+          setRemoveError(null)
+        } catch (error) {
+          setRemoveError({ error, name })
+          // The host may already have removed it (another window or a prior
+          // failed request). Reconcile so the stale thumbnail disappears.
+          await client.reload()
+        }
+      }
       React.useEffect(() => {
         if (confirming === null) return undefined
         const onKeyDown = event => {
@@ -537,15 +564,14 @@ window.__ModuleLoader__.load({
       }
       const dropProps = {
         onDragOver: event => {
-          if (uploading > 0) return
           if (![...(event.dataTransfer?.types ?? [])].includes('Files')) return
           event.preventDefault()
-          event.dataTransfer.dropEffect = 'copy'
-          setDropping(true)
+          event.dataTransfer.dropEffect = uploading > 0 ? 'none' : 'copy'
+          setDropping(uploading === 0)
         },
         onDragLeave: event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropping(false) },
         onDrop: event => {
-          if (!event.dataTransfer?.files?.length) return
+          if (![...(event.dataTransfer?.types ?? [])].includes('Files')) return
           event.preventDefault()
           event.stopPropagation()
           setDropping(false)
@@ -575,7 +601,7 @@ window.__ModuleLoader__.load({
       } else if (doc === null) {
         content = h('div', null,
           h('p', { className: 'dws-desc', role: 'alert' }, t('settings.loadFailed', { message: errorText(t, snapshot.error) })),
-          h('button', { type: 'button', className: 'dws-add', style: { aspectRatio: 'auto', padding: '10px 16px', marginTop: '12px' }, onClick: () => { void client.reload() } }, t('settings.retry')))
+          h('button', { type: 'button', className: 'dws-add dws-retry', onClick: () => { void client.reload() } }, t('settings.retry')))
       } else {
         content = h(React.Fragment, null,
           h('section', { className: 'dws-group', 'aria-label': t('settings.title') },
@@ -634,7 +660,10 @@ window.__ModuleLoader__.load({
             h('h3', { className: 'dws-group-title' }, t('settings.images')),
             h('div', { className: 'dws-card dws-images-card', 'data-drop': dropping ? '' : undefined, ...dropProps },
               h('div', { className: 'dws-images-head' },
-                h('span', { className: 'dws-status', 'data-error': status.error ? '' : undefined, role: 'status' },
+                h('span', {
+                  className: 'dws-status', 'data-error': status.error ? '' : undefined,
+                  role: 'status', title: statusText,
+                },
                   statusText),
                 status.error && h('button', {
                   type: 'button', className: 'dws-link',
@@ -662,7 +691,8 @@ window.__ModuleLoader__.load({
                       'aria-pressed': index === snapshot.activeIndex,
                       onClick: () => client.setActive(image.id),
                     }),
-                    index === snapshot.activeIndex && h('span', { className: 'dws-tile-badge' }, t('settings.current')),
+                    settings.enabled && settings.opacity > 0 && index === snapshot.activeIndex
+                      && h('span', { className: 'dws-tile-badge' }, t('settings.current')),
                     h('button', {
                       type: 'button', className: 'dws-tile-remove',
                       'aria-label': t('settings.remove', { name: image.name || t('settings.unnamed') }),
@@ -687,11 +717,12 @@ window.__ModuleLoader__.load({
                       setConfirming(null)
                       setUploadErrors([])
                       setRemoving(id)
-                      void client.removeImage(id)
-                        .catch(error => setUploadErrors([{ error, name: images.find(image => image.id === id)?.name ?? '' }]))
+                      void removeImage(id)
                         .finally(() => {
                           setRemoving(null)
-                          confirmTrigger.current?.focus()
+                          const trigger = confirmTrigger.current
+                          const target = trigger?.isConnected ? trigger : input.current
+                          target?.focus()
                         })
                     },
                   }, t('settings.delete')),
@@ -713,6 +744,10 @@ window.__ModuleLoader__.load({
                 },
               }),
               notice && h('p', { className: 'dws-note', role: 'status' }, notice),
+              removeError !== null && h('p', { className: 'dws-error', role: 'alert' },
+                `${removeError.name ? `${removeError.name}: ` : ''}${t('settings.removeFailed', {
+                  message: errorText(t, removeError.error),
+                })}`),
               uploadErrors.length > 0 && h('div', { role: 'alert' }, uploadErrors.map((entry, index) =>
                 h('p', { key: index, className: 'dws-error' }, `${entry.name ? `${entry.name}: ` : ''}${errorText(t, entry.error)}`))))),
           h('p', { className: 'dws-note' }, t('settings.storage', { dir: snapshot.storageDir || '~/.dsh/storages/window-skin' })))
@@ -754,15 +789,6 @@ window.__ModuleLoader__.load({
               activeIndex: snapshot.activeIndex,
               onIndex: index => client.setActiveIndex(index),
             }))))
-    }
-
-    /** The summary and pointer shown on this bundle's Plugins page. */
-    function PluginSettingsEntry({ view }) {
-      const t = T ?? (key => key)
-      if (view === 'summary') return h('span', null, t('plugin.summary'))
-      return h('div', { className: 'dws-plugin-settings' },
-        h('p', { className: 'dws-desc' }, t('settings.subtitle')),
-        h('p', { className: 'dws-desc' }, t('plugin.open')))
     }
 
     return {
@@ -811,9 +837,6 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
           name: 'settings.section.icon', id: 'window-skin',
         }, SettingsIcon))
-        ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
-          name: 'plugins.row.config', key: '@local/dsh-window-skin#local-window-skin',
-        }, PluginSettingsEntry))
       },
     }
   },

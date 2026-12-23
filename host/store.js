@@ -179,31 +179,27 @@ export class SkinStore {
     const id = `${createHash('sha256').update(bytes).digest('hex').slice(0, 24)}.${ext}`
     const path = join(this.imagesDir, id)
     return this.enqueue(async () => {
-      const current = await this.read()
-      if (!current.images.some(image => image.id === id) && current.images.length >= MAX_IMAGES) {
-        throw new SkinError('too-many', `The skin can hold at most ${MAX_IMAGES} images.`)
-      }
-      await mkdir(this.imagesDir, { recursive: true })
-      const temporary = `${path}.${randomBytes(4).toString('hex')}.tmp`
       try {
-        await writeFile(temporary, bytes, { mode: 0o600 })
-        await rename(temporary, path)
-      } catch (error) {
-        await rm(temporary, { force: true }).catch(() => {})
-        throw error
-      }
-      const image = { id, name: cleanName(name), bytes: bytes.length }
-      try {
-        return await this.applyChange((doc) => {
+        return await this.applyChange(async (doc) => {
           const existing = doc.images.find(item => item.id === id)
           if (existing !== undefined) return { ...existing, duplicate: true }
           if (doc.images.length >= MAX_IMAGES) throw new SkinError('too-many', `The skin can hold at most ${MAX_IMAGES} images.`)
+          await mkdir(this.imagesDir, { recursive: true })
+          const temporary = `${path}.${randomBytes(4).toString('hex')}.tmp`
+          try {
+            await writeFile(temporary, bytes, { mode: 0o600 })
+            await rename(temporary, path)
+          } catch (error) {
+            await rm(temporary, { force: true }).catch(() => {})
+            throw error
+          }
+          const image = { id, name: cleanName(name), bytes: bytes.length }
           doc.images.push(image)
           return image
         })
       } catch (error) {
         const doc = await this.read()
-        if (!doc.images.some(item => item.id === id)) await rm(path, { force: true }).catch(() => {})
+        if (!doc.images.some(image => image.id === id)) await rm(path, { force: true }).catch(() => {})
         throw error
       }
     })
@@ -249,18 +245,22 @@ export class SkinStore {
 
   /** Remove files no document references, such as interrupted uploads. */
   async reconcileImages() {
-    const doc = await this.read()
-    const referenced = new Set(doc.images.map(image => image.id))
-    let names
-    try {
-      names = await readdir(this.imagesDir)
-    } catch (error) {
-      if (error?.code === 'ENOENT') return
-      throw error
-    }
-    await Promise.all(names.map(async name => {
-      if (referenced.has(name)) return
-      await rm(join(this.imagesDir, name), { force: true }).catch(() => {})
-    }))
+    // Serialize with addImage: a newly written file is not referenced by the
+    // document until the same queued operation commits it.
+    await this.enqueue(async () => {
+      const doc = await this.read()
+      const referenced = new Set(doc.images.map(image => image.id))
+      let names
+      try {
+        names = await readdir(this.imagesDir)
+      } catch (error) {
+        if (error?.code === 'ENOENT') return
+        throw error
+      }
+      await Promise.all(names.map(async name => {
+        if (referenced.has(name)) return
+        await rm(join(this.imagesDir, name), { force: true }).catch(() => {})
+      }))
+    })
   }
 }
