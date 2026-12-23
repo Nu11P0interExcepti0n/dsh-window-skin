@@ -743,11 +743,17 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
         h('style', null, CSS + (active ? HOST_CSS : '')),
         active && h(Portal, null,
-          h(SkinLayers, {
-            settings: doc,
-            activeIndex: snapshot.activeIndex,
-            onIndex: index => client.setActiveIndex(index),
-          })))
+          h('div', {
+            // The full-window decoration must not become a direct portal child:
+            // macOS marks every direct child no-drag, which would swallow every
+            // window drag row. This wrapper has no box, so it has no region.
+            style: { display: 'contents' },
+          },
+            h(SkinLayers, {
+              settings: doc,
+              activeIndex: snapshot.activeIndex,
+              onIndex: index => client.setActiveIndex(index),
+            }))))
     }
 
     /** The summary and pointer shown on this bundle's Plugins page. */
