@@ -808,6 +808,9 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section', id: 'window-skin', order: 30, label: () => T?.('nav') ?? 'Window skin',
         }, SettingsSection))
+        ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+          name: 'settings.section.icon', id: 'window-skin',
+        }, SettingsIcon))
         ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
           name: 'plugins.row.config', key: '@local/dsh-window-skin#local-window-skin',
         }, PluginSettingsEntry))
