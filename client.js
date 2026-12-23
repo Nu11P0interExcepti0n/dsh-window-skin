@@ -194,7 +194,7 @@ window.__ModuleLoader__.load({
     .dws-empty-add{aspect-ratio:auto;min-height:34px;padding:6px 14px;border-style:solid}
     .dws-note{margin:4px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary)}
     .dws-error{margin:8px 0 0;color:var(--dsw-alias-state-error-primary);font-size:12px}
-    @media (max-width:600px){.dws-row{align-items:flex-start;flex-direction:column;gap:8px}.dws-control{width:100%}.dws-range input{flex:1;width:auto}}
+    @media (max-width:600px){.dws-row{align-items:flex-start;flex-direction:column;gap:8px}.dws-control{width:100%}.dws-range input{flex:1;width:auto}.dws-confirm{align-items:flex-start;flex-direction:column}.dws-confirm-actions{width:100%}.dws-confirm button{flex:1}}
     @media (prefers-reduced-motion:reduce){.dws-layer .dws-image{animation:none;opacity:var(--dws-opacity)}}
     `
     const HOST_CSS = '#root{position:relative;z-index:1}body{background:transparent}'
