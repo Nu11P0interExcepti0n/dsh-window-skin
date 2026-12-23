@@ -1,0 +1,6 @@
+# Adds the window skin settings section and background renderer. Pictures and
+# settings are edited in DSH Settings > Window skin and saved in
+# <DSH home>/storages/window-skin, not here.
+- insert:
+    - id: local-window-skin
+      name: '@local/dsh-window-skin'

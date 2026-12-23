@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Window skin",
+    "description": "Covers the whole window with a background skin and rotates several pictures at a custom interval. Open **Settings → Window skin** to change settings: upload PNG, JPEG, GIF or WebP pictures (up to 12 MB each, 30 total), drop files, remove pictures, choose in-order or shuffle rotation, set a 1–1440 minute rotation interval, and adjust opacity (0%–100%) and fit (cover, contain or stretch). The Rotate pictures automatically switch pauses or resumes rotation, and reduced motion keeps a still picture. Turning the skin off keeps the pictures and settings. Everything is stored on this computer in ~/.dsh/storages/window-skin and shared by all windows. The plugin never reads chat content and makes no model requests.",
+    "detail": "docs/DETAIL.md"
+  }
+}
